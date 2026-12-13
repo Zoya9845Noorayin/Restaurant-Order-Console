@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Restaurant Order Console</title>
+<style>
+  body { font-family: Arial, sans-serif; background:#faf7f2; margin:0; color:#222; }
+  header { background:#d9480f; color:#fff; padding:16px; text-align:center; }
+  main { max-width:1000px; margin:20px auto; padding:0 15px; display:grid; gap:16px;
+         grid-template-columns:repeat(auto-fit,minmax(300px,1fr)); }
+  .card { background:#fff; border-radius:10px; padding:16px; box-shadow:0 1px 4px rgba(0,0,0,.12); }
+  .wide { grid-column:1/-1; }
+  h3 { margin-top:0; }
+  input, select, button { padding:8px; margin:4px 2px; border:1px solid #ccc; border-radius:5px; }
+  button { background:#d9480f; color:#fff; border:none; cursor:pointer; }
+  button.alt { background:#555; }
+  table { width:100%; border-collapse:collapse; }
+  th, td { text-align:left; padding:6px; border-bottom:1px solid #eee; }
+  .msg { padding:8px; border-radius:5px; margin-top:8px; display:none; }
+  .ok { background:#d3f9d8; display:block; }
+  .err { background:#ffe3e3; display:block; }
+</style>
+</head>
+<body>
+<header><h1>🍽️ Restaurant Order Console</h1></header>
+<main>
+  <div class="card">
+    <h3>Menu</h3>
+    <table id="menuTable"></table>
+  </div>
+
+  <div class="card">
+    <h3>Add Menu Item</h3>
+    <input id="newId" placeholder="Item ID (F105)">
+    <input id="newName" placeholder="Item name">
+    <input id="newPrice" type="number" placeholder="Price">
+    <button onclick="addMenu()">Add Item</button>
+  </div>
+
+  <div class="card">
+    <h3>Table Orders</h3>
+    Table: <input id="table" type="number" min="1" value="1" style="width:70px"><br>
+    Item: <select id="itemSelect"></select><br>
+    <button onclick="placeOrder()">Place Order</button>
+    <button class="alt" onclick="updateOrder(1)">+ Add Item</button>
+    <button class="alt" onclick="updateOrder(2)">− Remove Item</button><br>
+    <button onclick="viewOrder('VIEW')">View Order</button>
+    <button onclick="viewOrder('BILL')">Calculate Bill</button>
+    <button class="alt" onclick="closeOrder()">Close Order</button>
+    <div id="msg" class="msg"></div>
+  </div>
+
+  <div class="card">
+    <h3>Summary</h3>
+    <button onclick="loadSummary()">Generate Summary</button>
+    <div id="summary"></div>
+  </div>
+
+  <div class="card wide">
+    <h3 id="orderTitle">Order Details</h3>
+    <div id="orderBox">Nothing to show yet.</div>
+    <button class="alt" onclick="window.print()" style="margin-top:10px">Print</button>
+  </div>
+</main>
+
+<script>
+  const $ = id => document.getElementById(id);
+
+  async function send(body) {
+    const res = await fetch('/api/command', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+    return res.json();
+  }
+
+  function showMsg(text, isError) {
+    const m = $('msg');
+    m.textContent = text;
+    m.className = 'msg ' + (isError ? 'err' : 'ok');
+  }
+
+  function handle(data) {
+    if (data.error) { showMsg(data.error, true); return false; }
+    if (data.message) {
+      const bad = /invalid|not found|already|exists/i.test(data.message);
+      showMsg(data.message, bad);
+    }
+    return true;
+  }
+
+  async function loadMenu() {
+    const items = await (await fetch('/api/menu')).json();
+    $('menuTable').innerHTML =
+      '<tr><th>ID</th><th>Name</th><th>Price</th></tr>' +
+      items.map(i => `<tr><td>${i.itemId}</td><td>${i.itemName}</td><td>₹${i.price}</td></tr>`).join('');
+    $('itemSelect').innerHTML =
+      items.map(i => `<option value="${i.itemId}">${i.itemId} - ${i.itemName}</option>`).join('');
+  }
+
+  async function addMenu() {
+    const data = await send({ action:'ADD_MENU', id:$('newId').value.trim(),
+      name:$('newName').value.trim(), price:$('newPrice').value });
+    if (handle(data)) { loadMenu(); $('newId').value = $('newName').value = $('newPrice').value = ''; }
+  }
+
+  async function placeOrder() {
+    handle(await send({ action:'PLACE', table:$('table').value, id:$('itemSelect').value }));
+    if ($('orderBox').dataset.table === $('table').value) viewOrder('VIEW');
+  }
+
+  async function updateOrder(choice) {
+    handle(await send({ action:'UPDATE', table:$('table').value, id:$('itemSelect').value, choice }));
+    viewOrder('VIEW');
+  }
+
+  function renderOrder(d, title) {
+    $('orderTitle').textContent = title + ' – Table ' + d.table;
+    $('orderBox').dataset.table = d.table;
+    $('orderBox').innerHTML =
+      '<table><tr><th>Item</th><th>Price</th><th>Qty</th><th>Amount</th></tr>' +
+      d.lines.map(l => `<tr><td>${l.name}</td><td>₹${l.price}</td><td>${l.qty}</td><td>₹${l.amount}</td></tr>`).join('') +
+      `<tr><td colspan="3"><b>Subtotal</b></td><td>₹${d.subtotal.toFixed(2)}</td></tr>
+       <tr><td colspan="3">Tax (5%)</td><td>₹${d.tax.toFixed(2)}</td></tr>
+       <tr><td colspan="3"><b>Total</b></td><td><b>₹${d.total.toFixed(2)}</b></td></tr></table>`;
+  }
+
+  async function viewOrder(action) {
+    const data = await send({ action, table:$('table').value });
+    if (data.error) { showMsg(data.error, true); $('orderBox').textContent = 'No active order for this table.'; return; }
+    renderOrder(data, action === 'BILL' ? 'Bill' : 'Order');
+  }
+
+  async function closeOrder() {
+    const data = await send({ action:'CLOSE', table:$('table').value });
+    if (data.error) { showMsg(data.error, true); return; }
+    renderOrder(data, 'Final Bill (closed)');
+    showMsg('Order closed successfully.', false);
+  }
+
+  async function loadSummary() {
+    const s = await send({ action:'SUMMARY' });
+    $('summary').innerHTML =
+      `<p>Active tables: <b>${s.activeTables}</b></p>
+       <p>Total items ordered: <b>${s.totalItems}</b></p>
+       <p>Total active billing: <b>₹${s.totalBilling.toFixed(2)}</b></p>`;
+  }
+
+  loadMenu();
+</script>
+</body>
+</html>
