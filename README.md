@@ -43,7 +43,7 @@ src/main/resources/static/
 1. Install JDK 17 or higher.
 2. Clone the repository:
    ```
-   git clone https://github.com/YOUR-USERNAME/Restaurant-Order-Console.git
+   git clone https://github.com/Zoya9845Noorayin/Restaurant-Order-Console.git
    ```
 3. Open the project folder and run:
    ```
